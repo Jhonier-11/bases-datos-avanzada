@@ -1,0 +1,227 @@
+name: CI — dbt Compile, Lint & Schema Tests
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - "feature/**"
+    paths:
+      - "dbt/**"
+      - "producer/**"
+      - ".github/workflows/ci.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "dbt/**"
+      - "producer/**"
+
+# Evitar runs concurrentes en el mismo branch
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DATABRICKS_HOST:  ${{ secrets.DATABRICKS_HOST }}
+  DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+  DBT_HTTP_PATH:    ${{ secrets.DBT_HTTP_PATH }}
+  DBT_CATALOG:      proyecto_bi
+  PYTHON_VERSION:   "3.11"
+  DBT_VERSION:      "1.8.4"
+
+jobs:
+  # ============================================================
+  # Job 1: dbt compile, lint y schema tests
+  # ============================================================
+  dbt-ci:
+    name: dbt — Compile, Lint & Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: "dbt/dbt_project.yml"
+
+      - name: Install dbt-databricks and lint tools
+        run: |
+          pip install --upgrade pip
+          pip install \
+            dbt-databricks==${{ env.DBT_VERSION }} \
+            dbt-core==${{ env.DBT_VERSION }} \
+            sqlfluff==3.0.7 \
+            sqlfluff-templater-dbt==3.0.7
+
+      - name: Write dbt profiles.yml from secrets
+        run: |
+          mkdir -p ~/.dbt
+          cat > ~/.dbt/profiles.yml << EOF
+          fraude_bi:
+            target: dev
+            outputs:
+              dev:
+                type: databricks
+                host: ${{ secrets.DATABRICKS_HOST }}
+                http_path: ${{ secrets.DBT_HTTP_PATH }}
+                token: ${{ secrets.DATABRICKS_TOKEN }}
+                catalog: proyecto_bi
+                schema: gold
+                threads: 4
+                connect_timeout: 60
+                connect_retries: 3
+          EOF
+
+      - name: dbt deps (install packages if any)
+        working-directory: dbt
+        run: dbt deps
+
+      - name: dbt compile — validate SQL syntax
+        working-directory: dbt
+        run: dbt compile
+        # Valida que todos los modelos compilen correctamente
+        # sin ejecutar queries en el warehouse
+
+      - name: sqlfluff lint — SQL style check
+        working-directory: dbt
+        run: |
+          sqlfluff lint models/ \
+            --dialect sparksql \
+            --templater dbt \
+            --rules \
+              LT01,LT02,LT03,LT04,LT05,LT06,LT07,\
+              AL01,AL02,AL03,AL04,AL05,\
+              AM01,AM02,\
+              CP01,CP02,CP03,\
+              CV01,CV02,CV03,CV04,CV05,\
+              RF01,RF02,RF03,RF04,RF05,\
+              ST01,ST02,ST03,ST04,ST05,ST06,ST07,ST08
+        continue-on-error: false
+
+      - name: dbt seed — load static dimension data
+        working-directory: dbt
+        run: dbt seed --full-refresh
+        # Carga transaction_types.csv en proyecto_bi.gold
+
+      - name: dbt run — Silver models (CI rápido)
+        working-directory: dbt
+        run: dbt run --select silver.*
+        # Solo Silver en CI — Gold requiere datos reales de Silver
+
+      - name: dbt test — Silver schema tests
+        working-directory: dbt
+        run: dbt test --select silver.*
+
+      - name: dbt test — dim_transaction_type (seed)
+        working-directory: dbt
+        run: dbt test --select dim_transaction_type
+
+      - name: Upload dbt artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dbt-artifacts-${{ github.run_id }}
+          path: |
+            dbt/target/manifest.json
+            dbt/target/run_results.json
+          retention-days: 7
+
+  # ============================================================
+  # Job 2: Lint del Kafka Producer Python
+  # ============================================================
+  producer-lint:
+    name: Kafka Producer — Python Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install ruff
+        run: pip install ruff==0.4.4
+
+      - name: ruff lint — check code style
+        run: ruff check producer/
+
+      - name: ruff format check
+        run: ruff format --check producer/
+
+  # ============================================================
+  # Job 3: Verificar estructura del repositorio
+  # ============================================================
+  repo-structure:
+    name: Verify Repository Structure
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check required files exist
+        run: |
+          echo "Checking required project files..."
+          required_files=(
+            ".gitignore"
+            "README.md"
+            "producer/kafka_producer.py"
+            "producer/requirements.txt"
+            "producer/.env.example"
+            "databricks/setup/unity_catalog_setup.sql"
+            "databricks/bronze/bronze_ingestion.py"
+            "databricks/silver/silver_transactions.py"
+            "databricks/gold/dim_time.py"
+            "databricks/gold/dim_customer.py"
+            "databricks/gold/dim_transaction_type.py"
+            "databricks/gold/fact_transactions.py"
+            "databricks/workflows/workflow_definition.md"
+            "dbt/dbt_project.yml"
+            "dbt/seeds/transaction_types.csv"
+            "dbt/models/silver/silver_transactions.sql"
+            "dbt/models/silver/sources.yml"
+            "dbt/models/gold/dim_time.sql"
+            "dbt/models/gold/dim_customer.sql"
+            "dbt/models/gold/dim_transaction_type.sql"
+            "dbt/models/gold/fact_transactions.sql"
+            "dbt/tests/schema.yml"
+            "powerbi/dashboard_requirements.md"
+            "docs/architecture.md"
+            "docs/star_schema.md"
+          )
+
+          all_ok=true
+          for f in "${required_files[@]}"; do
+            if [ ! -f "$f" ]; then
+              echo "MISSING: $f"
+              all_ok=false
+            else
+              echo "OK: $f"
+            fi
+          done
+
+          if [ "$all_ok" = false ]; then
+            echo "Some required files are missing!"
+            exit 1
+          fi
+
+          echo "All required files present."
+
+      - name: Check .env.example is committed (not .env)
+        run: |
+          if git ls-files --error-unmatch producer/.env 2>/dev/null; then
+            echo "ERROR: producer/.env should NOT be committed!"
+            exit 1
+          fi
+          echo "OK: .env is not tracked by git"

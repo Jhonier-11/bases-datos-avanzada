@@ -1,0 +1,84 @@
+name: "fraude_bi"
+version: "1.0.0"
+config-version: 2
+
+# Perfil de conexión (ver profiles.yml)
+profile: "fraude_bi"
+
+# Rutas del proyecto
+model-paths:    ["models"]
+seed-paths:     ["seeds"]
+test-paths:     ["tests"]
+analysis-paths: ["analyses"]
+macro-paths:    ["macros"]
+snapshot-paths: ["snapshots"]
+
+target-path: "target"
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+# ============================================================
+# Configuración de modelos por capa
+# ============================================================
+models:
+  fraude_bi:
+
+    # ----------------------------------------------------------
+    # Capa Silver — vistas sobre tablas Delta existentes
+    # ----------------------------------------------------------
+    silver:
+      +schema: silver
+      +materialized: view
+      +tags: ["silver", "streaming"]
+      +description: "Vista dbt sobre tabla Silver Delta — consume desde PySpark streaming"
+
+    # ----------------------------------------------------------
+    # Capa Gold — Star Schema en Delta Lake
+    # ----------------------------------------------------------
+    gold:
+      +schema: gold
+      +materialized: table
+      +tags: ["gold", "star-schema"]
+      +file_format: delta
+      +tblproperties:
+        delta.autoOptimize.optimizeWrite: "true"
+        delta.autoOptimize.autoCompact: "true"
+
+      # fact_transactions usa incremental merge
+      fact_transactions:
+        +materialized: incremental
+        +incremental_strategy: merge
+        +unique_key: transaction_id
+        +merge_exclude_columns: ["fact_id"]
+        +tags: ["gold", "fact", "incremental"]
+
+# ============================================================
+# Seeds — datos estáticos
+# ============================================================
+seeds:
+  fraude_bi:
+    transaction_types:
+      +schema: gold
+      +column_types:
+        transaction_type_key: integer
+        type_name: string
+        is_high_risk: boolean
+      +tags: ["gold", "dimension", "seed"]
+
+# ============================================================
+# Snapshots (no usados en esta versión)
+# ============================================================
+snapshots:
+  fraude_bi:
+    +target_schema: snapshots
+
+# ============================================================
+# Variables del proyecto
+# ============================================================
+vars:
+  catalog: "proyecto_bi"
+  bronze_schema: "bronze"
+  silver_schema: "silver"
+  gold_schema: "gold"
+  paysim_high_risk_types: ["TRANSFER", "CASH_OUT"]

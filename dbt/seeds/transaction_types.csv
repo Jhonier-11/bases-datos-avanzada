@@ -1,0 +1,6 @@
+transaction_type_key,type_name,is_high_risk
+1,TRANSFER,true
+2,CASH_OUT,true
+3,CASH_IN,false
+4,PAYMENT,false
+5,DEBIT,false

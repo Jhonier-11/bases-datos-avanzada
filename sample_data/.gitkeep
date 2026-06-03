@@ -1,0 +1,7 @@
+# Este directorio contiene el archivo Fraud.csv de PaySim (no incluido en git por tamaño).
+# Descarga desde: https://www.kaggle.com/datasets/ealaxi/paysim1/data
+# Coloca el archivo como: sample_data/Fraud.csv
+#
+# Columnas esperadas:
+#   step, type, amount, nameOrig, oldbalanceOrg, newbalanceOrig,
+#   nameDest, oldbalanceDest, newbalanceDest, isFraud, isFlaggedFraud

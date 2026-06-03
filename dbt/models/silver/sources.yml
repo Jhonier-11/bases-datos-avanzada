@@ -1,0 +1,60 @@
+version: 2
+
+sources:
+  - name: silver
+    description: "Capa Silver del Lakehouse — tablas Delta escritas por PySpark Structured Streaming"
+    catalog: proyecto_bi
+    schema: silver
+    tables:
+      - name: transactions
+        description: >
+          Tabla Silver con transacciones PaySim limpias, tipadas y deduplicadas.
+          Escrita por el notebook silver_transactions.py via foreachBatch MERGE.
+        columns:
+          - name: transaction_id
+            description: "MD5(nameOrig||step||amount) — clave natural única"
+            tests:
+              - not_null
+              - unique
+          - name: step
+            description: "Paso de simulación PaySim (1 step = 1 hora de simulación)"
+            tests:
+              - not_null
+          - name: hour
+            description: "Hora del día: step % 24 (rango 0-23)"
+            tests:
+              - not_null
+          - name: day
+            description: "Día de simulación: step DIV 24"
+            tests:
+              - not_null
+          - name: type
+            description: "Tipo de transacción PaySim"
+            tests:
+              - not_null
+              - accepted_values:
+                  values: ["TRANSFER", "CASH_OUT", "CASH_IN", "PAYMENT", "DEBIT"]
+          - name: amount
+            description: "Monto de la transacción en DECIMAL(18,2)"
+            tests:
+              - not_null
+          - name: nameOrig
+            description: "ID del cliente que origina la transacción"
+            tests:
+              - not_null
+          - name: nameDest
+            description: "ID del cliente destinatario"
+            tests:
+              - not_null
+          - name: isFraud
+            description: "True si la transacción es fraude confirmado"
+            tests:
+              - not_null
+          - name: isFlaggedFraud
+            description: "True si fue flaggeada por el sistema anti-fraude"
+            tests:
+              - not_null
+          - name: ingestion_time
+            description: "Timestamp de ingesta en la capa Bronze"
+            tests:
+              - not_null

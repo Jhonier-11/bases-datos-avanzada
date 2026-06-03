@@ -1,0 +1,52 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+env/
+.Python
+
+# Credenciales y configuración sensible
+.env
+*.env
+dbt/profiles.yml
+**/profiles.yml
+confluent_config.ini
+secrets.json
+*.pem
+*.key
+*.p12
+
+# Datos — descargar desde Kaggle
+sample_data/*.csv
+sample_data/*.parquet
+sample_data/*.json
+
+# dbt artifacts
+dbt/target/
+dbt/logs/
+dbt/.user.yml
+dbt/dbt_packages/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Databricks CLI
+.databricks/
+databricks.yml.local
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb
+
+# Logs
+*.log
+logs/
